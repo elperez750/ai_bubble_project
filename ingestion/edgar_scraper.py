@@ -208,7 +208,7 @@ class FinancialData:
 # ---------------------------------------------------------------------------
 
 CONCEPT_MAP = {
-    "capex":                 ["PaymentsToAcquirePropertyPlantAndEquipment", "CapitalExpenditures", "PaymentsToAcquireProductiveAssets"],
+    "capex":                 ["PaymentsToAcquirePropertyPlantAndEquipment", "PaymentsToAcquireRealEstate", "CapitalExpenditures", "PaymentsToAcquireProductiveAssets"],
     "operating_cash_flow":   ["NetCashProvidedByUsedInOperatingActivities"],
     "revenue":               ["Revenues", "RevenueFromContractWithCustomerExcludingAssessedTax",
                                "SalesRevenueNet"],
@@ -220,7 +220,7 @@ CONCEPT_MAP = {
                                 # Note: Google (GOOG) did not report a discrete D&A concept pre-2023
                                 # 2020-2022 will be None — acceptable gap, not a scraper bug
                                ],
-    "total_debt":            ["LongTermDebt"],  # summed
+    "total_debt":            ["LongTermNotesPayable", "LongTermDebt"],  # summed
     "cash_and_equivalents":  ["CashAndCashEquivalentsAtCarryingValue",
                                "CashCashEquivalentsAndShortTermInvestments"],
 
@@ -334,23 +334,29 @@ def sum_latest_annual(facts: dict, concepts: list[str], fy: int) -> Optional[flo
     The same annual filing filters from latest_annual_value() are applied here
     (10-K, FY, matching fiscal year and end-date prefix).
     """
-    total = None
-    entries = get_concept_values(facts, "LongTermDebt")
-    match = [e for e in entries if e.get("form") == "10-K" and e.get("fp") == "FY" and e.get('end', "").startswith(str(fy))]
-    if match:
+    for concept in concepts:
+        
+      entries = get_concept_values(facts, concept)
+
+      match = [e for e in entries if e.get("form") == "10-K" and e.get("fp") == "FY" and e.get('end', "").startswith(str(fy))]
+     
+
+      if match:
+        print(match)
         return float(match[0]["val"])
 
-    else:
-        total = None
-        for concept in ['LongTermDebtNoncurrent', 'LongTermDebtCurrent']:
-            entries = get_concept_values(facts, concept)
-            match = [e for e in entries if e.get("form") == "10-K" and e.get("fp") == "FY" and e.get('end', "").startswith(str(fy))]
-            if match:
-                val = float(match[0]["val"])
-                total = (total or 0) + val
+    
+    total = None
+    for concept in ['LongTermDebtNoncurrent', 'LongTermDebtCurrent']:
+        
+        entries = get_concept_values(facts, concept)
+        match = [e for e in entries if e.get("form") == "10-K" and e.get("fp") == "FY" and e.get('end', "").startswith(str(fy))]
+        if match:
+            val = float(match[0]["val"])
+            total = (total or 0) + val
 
 
-        return total
+    return total
 
 
 # ---------------------------------------------------------------------------
@@ -439,7 +445,23 @@ if __name__ == "__main__":
 
 
     # We would have our loop here for all of the CIK for the companies
-    tickers = {"AAPL": "320193", "MSFT": "789019", "GOOG": "1652044", "AMZN": "0001018724"}  # Example tickers and CIKs
+    tickers = {
+        # "AAPL": "320193",
+        # "MSFT": "789019",
+        # "GOOG": "1652044",
+        # "AMZN": "0001018724",
+        # "ORCL": "1341439",    # Oracle Corporation
+        # "CRWV": "1769628",    # CoreWeave
+        # "PLTR": "1321655",    # Palantir Technologies
+        # "AI":   "1577526",    # C3.ai
+        # "PATH": "1734722",    # UiPath
+        # "ARM":  "1973239",    # ARM Holdings
+        "EQIX": "1101239",    # Equinix
+        "DLR":  "1297996",    # Digital Realty Trust
+        "IRM":  "1020569",    # Iron Mountain
+        "VRT":  "1674101",    # Vertiv Holdings
+    }
+
     for ticker in tickers:
         print(ticker)
 

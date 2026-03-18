@@ -265,7 +265,8 @@ CONCEPT_MAP = {
         # 2020-2022 will be None — acceptable gap, not a scraper bug
     
     "total_debt": {
-        "default": ["LongTermDebt", "LongTermDebtNoncurrent"]
+        "default": ["LongTermDebt", "LongTermDebtNoncurrent"],
+        "DLR": ['SeniorNotes', 'LineOfCredit', 'SecuredDebt', 'UnsecuredDebt']
     },
     "cash_and_equivalents": {
         "default": [
@@ -399,6 +400,27 @@ def sum_latest_annual(facts: dict, concepts: list[str], fy: int, ticker: str) ->
     (10-K, FY, matching fiscal year and end-date prefix).
     """
     tag_list = concepts.get(ticker, concepts["default"])
+
+
+    if ticker == "DLR":
+        total = None
+        for concept in tag_list:
+            entries = get_concept_values(facts, concept)
+            matches = [
+                e
+                for e in entries
+                if e.get("form") == "10-K"
+                and e.get("fp") == "FY"
+                and e.get("fy") == fy
+                and e.get("end", "").startswith(str(fy))
+            ]
+
+            # If we get a match, we sum it to the total
+            if matches:
+                matches.sort(key=lambda x: x["end"], reverse=True)
+                total = (total or 0) + float(matches[0]["val"])
+
+        return total        
     
     for concept in tag_list:
         entries = get_concept_values(facts, concept)

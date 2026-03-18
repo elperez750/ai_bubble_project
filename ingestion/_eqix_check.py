@@ -6,15 +6,20 @@ headers = {
     "Host": "data.sec.gov",
 }
 
-r = requests.get("https://data.sec.gov/api/xbrl/companyfacts/CIK0001101239.json", headers=headers, timeout=20)
+# Get huge JSON for all of DR
+r = requests.get("https://data.sec.gov/api/xbrl/companyfacts/CIK0001297996.json", headers=headers, timeout=20)
+
+# We get facts or an empy dict if something went wrong
+# We then get us-gaap that is inside facts
 facts = r.json().get("facts", {}).get("us-gaap", {})
 
-keywords = ["payment", "capital", "acqui", "propertypla", "develop"]
+
+# Debt related keywords
+keywords = ["debt", "notes", "mortgage", "borrow", "credit", "loan"]
 matches = [k for k in facts.keys() if any(kw in k.lower() for kw in keywords)]
 
-print("All capex-related tags filed by Equinix:\n")
+print("All debt-related tags filed by Digital Realty:\n")
 for tag in sorted(matches):
-    # Show how many 10-K FY entries exist for this tag
     entries = facts[tag].get("units", {}).get("USD", [])
     annual = [e for e in entries if e.get("form") == "10-K" and e.get("fp") == "FY"]
     if annual:

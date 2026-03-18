@@ -130,8 +130,8 @@ EDGAR_BASE_URL = "https://data.sec.gov/api/xbrl/companyfacts"
 # Required by SEC — identify your app and contact info
 HEADERS = {
     "User-Agent": "ai_bubble_project elperez750@gmail.com",
-    "Accept-Encoding": 'gzip, deflate',
-    "Host": 'data.sec.gov'
+    "Accept-Encoding": "gzip, deflate",
+    "Host": "data.sec.gov",
 }
 
 
@@ -150,19 +150,20 @@ HEADERS = {
 # which scraper produced each row.
 # ---------------------------------------------------------------------------
 
+
 @dataclass
 class FinancialData:
     company_name: str
     data_source: str = field(default="EDGAR", init=False)
     ticker: str
     cik: str
-    period: str                          # e.g. "2023-12-31"
+    period: str  # e.g. "2023-12-31"
     capex: Optional[float] = None
     operating_cash_flow: Optional[float] = None
     revenue: Optional[float] = None
     operating_income: Optional[float] = None
     net_income: Optional[float] = None
-    d_and_a: Optional[float] = None      # Depreciation & Amortization
+    d_and_a: Optional[float] = None  # Depreciation & Amortization
     total_debt: Optional[float] = None
     cash_and_equivalents: Optional[float] = None
     fiscal_year: int = None
@@ -208,28 +209,77 @@ class FinancialData:
 # ---------------------------------------------------------------------------
 
 CONCEPT_MAP = {
-    "capex":                 ["PaymentsToAcquirePropertyPlantAndEquipment", "PaymentsToAcquireRealEstate", "CapitalExpenditures", "PaymentsToAcquireProductiveAssets"],
-    "operating_cash_flow":   ["NetCashProvidedByUsedInOperatingActivities"],
-    "revenue":               ["Revenues", "RevenueFromContractWithCustomerExcludingAssessedTax",
-                               "SalesRevenueNet"],
-    "operating_income":      ["OperatingIncomeLoss"],
-    "net_income":            ["NetIncomeLoss"],
-    "d_and_a":               ["DepreciationDepletionAndAmortization",
-                               "DepreciationAndAmortization",
-                                "Depreciation",  # MSFT fallback
-                                # Note: Google (GOOG) did not report a discrete D&A concept pre-2023
-                                # 2020-2022 will be None — acceptable gap, not a scraper bug
-                               ],
-    "total_debt":            ["LongTermNotesPayable", "LongTermDebt"],  # summed
-    "cash_and_equivalents":  ["CashAndCashEquivalentsAtCarryingValue",
-                               "CashCashEquivalentsAndShortTermInvestments"],
+    "capex": {
+        "default": [
+            "PaymentsToAcquirePropertyPlantAndEquipment",
+            "PaymentsToAcquireProductiveAssets",
+            "CapitalExpenditures",
+        ],
+        "EQIX": [
+            "PaymentsToAcquireRealEstate",
+          "PaymentsToAcquireOtherPropertyPlantAndEquipment",
+          
 
+        ],
+        "DLR": [
+            "PaymentsToAcquireRealEstate",
+            "PaymentsToDevelopRealEstateAssets",
+            "PaymentsToAcquireRealEstateHeldForInvestment",
+        ],
+    },
+    "total_debt": {
+        "default": ["LongTermDebt", "LongTermDebtNoncurrent"],
+        "ORCL": ["LongTermNotesPayable", "LongTermDebt"],
+        "IRM": [
+            "LongTermDebtAndCapitalLeaseObligations",
+            "DebtAndCapitalLeaseObligations",
+        ],
+    },
+    "net_income": {
+        "default": ["NetIncomeLoss"],
+        "IRM": ["ProfitLoss", "NetIncomeLoss"],
+    },
+    "operating_cash_flow": {
+        "default": ["NetCashProvidedByUsedInOperatingActivities"],
+    },
+
+    "revenue": {
+        "default": [
+            "Revenues",
+            "RevenueFromContractWithCustomerExcludingAssessedTax",
+            "SalesRevenueNet",
+        ]
+    },
+    "operating_income": {
+        "default": ["OperatingIncomeLoss"],
+    },
+  
+    "d_and_a": {
+        "default": [
+            "DepreciationDepletionAndAmortization",
+            "DepreciationAndAmortization",
+            "Depreciation",  # MSFT fallback
+        ]
+    },
+        # Note: Google (GOOG) did not report a discrete D&A concept pre-2023
+        # 2020-2022 will be None — acceptable gap, not a scraper bug
+    
+    "total_debt": {
+        "default": ["LongTermDebt", "LongTermDebtNoncurrent"]
+    },
+    "cash_and_equivalents": {
+        "default": [
+            "CashAndCashEquivalentsAtCarryingValue",
+            "CashCashEquivalentsAndShortTermInvestments",
+        ]
+    },
 }
 
 
 # ---------------------------------------------------------------------------
 # Core helpers
 # ---------------------------------------------------------------------------
+
 
 def fetch_company_facts(cik: str) -> dict:
     """
@@ -283,7 +333,7 @@ def get_concept_values(facts: dict, concept: str, unit: str = "USD") -> list[dic
         return []
 
 
-def latest_annual_value(facts: dict, concepts: list[str], fy: int) -> Optional[float]:
+def latest_annual_value(facts: dict, concepts: list[str], fy: int, ticker: str) -> Optional[float]:
     """
     Given a list of fallback concept tags and a target fiscal year, return the
     annual reported value for the first tag that has data.
@@ -305,17 +355,31 @@ def latest_annual_value(facts: dict, concepts: list[str], fy: int) -> Optional[f
     one with the latest end date. Returns None if no matching entry found
     across all fallback tags.
     """
-    for concept in concepts:
+
+    # If this ticker has a custom key in the concept dict, use that tag list.
+    # Otherwise fall back to "default".
+    tag_list = concepts.get(ticker, concepts["default"])
+
+    for concept in tag_list:
         entries = get_concept_values(facts, concept)
-        annual = [e for e in entries if e.get("form") == "10-K" and e.get("fp") == "FY" and e.get("fy") == fy and e.get('end', "").startswith(str(fy))]
+        annual = [
+            e
+            for e in entries
+            if e.get("form") == "10-K"
+            and e.get("fp") == "FY"
+            and e.get("fy") == fy
+            and e.get("end", "").startswith(str(fy))
+        ]
         if annual:
             # Sort by period end date descending, take the latest
             annual.sort(key=lambda x: x["end"], reverse=True)
             return float(annual[0]["val"])
+
     return None
+       
 
 
-def sum_latest_annual(facts: dict, concepts: list[str], fy: int) -> Optional[float]:
+def sum_latest_annual(facts: dict, concepts: list[str], fy: int, ticker: str) -> Optional[float]:
     """
     Special handler for total_debt — tries to get a single aggregate value
     first, then falls back to summing split components.
@@ -334,36 +398,102 @@ def sum_latest_annual(facts: dict, concepts: list[str], fy: int) -> Optional[flo
     The same annual filing filters from latest_annual_value() are applied here
     (10-K, FY, matching fiscal year and end-date prefix).
     """
-    for concept in concepts:
-        
-      entries = get_concept_values(facts, concept)
-
-      match = [e for e in entries if e.get("form") == "10-K" and e.get("fp") == "FY" and e.get('end', "").startswith(str(fy))]
-     
-
-      if match:
-        print(match)
-        return float(match[0]["val"])
-
+    tag_list = concepts.get(ticker, concepts["default"])
     
-    total = None
-    for concept in ['LongTermDebtNoncurrent', 'LongTermDebtCurrent']:
-        
+    for concept in tag_list:
         entries = get_concept_values(facts, concept)
-        match = [e for e in entries if e.get("form") == "10-K" and e.get("fp") == "FY" and e.get('end', "").startswith(str(fy))]
+        match = [
+            e for e in entries
+            if e.get("form") == "10-K"
+            and e.get("fp") == "FY"
+            and e.get("end", "").startswith(str(fy))
+        ]
         if match:
-            val = float(match[0]["val"])
-            total = (total or 0) + val
+            return float(match[0]["val"])
 
-
+    # fallback: sum Noncurrent + Current
+    total = None
+    for concept in ["LongTermDebtNoncurrent", "LongTermDebtCurrent"]:
+        entries = get_concept_values(facts, concept)
+        match = [
+            e for e in entries
+            if e.get("form") == "10-K"
+            and e.get("fp") == "FY"
+            and e.get("end", "").startswith(str(fy))
+        ]
+        if match:
+            total = (total or 0) + float(match[0]["val"])
     return total
+
+
+# ---------------------------------------------------------------------------
+# Capex resolver
+# ---------------------------------------------------------------------------
+# Capex gets its own function because the CONCEPT_MAP["capex"] entry is a
+# dict (not a plain list like other fields) to support REIT companies that
+# split capital spend across multiple tags that must be SUMMED — not tried
+# one-by-one. For all other companies the default list is used and we return
+# the first tag that has data, exactly like latest_annual_value() does.
+#
+# To add a new REIT or company with split capex tags:
+#   1. Add a ticker key to CONCEPT_MAP["capex"] with the list of tags to sum.
+#   2. No other code change needed — get_capex() will pick it up automatically.
+# ---------------------------------------------------------------------------
+
+
+def get_capex(facts: dict, ticker: str, fy: int) -> Optional[float]:
+    """
+    Resolve capex for a given ticker and fiscal year.
+
+    Two modes depending on whether the ticker has a dedicated entry in
+    CONCEPT_MAP["capex"]:
+
+    Ticker-specific mode (e.g. EQIX, DLR):
+      These are REITs that split capital spend across several tags (real estate
+      acquisitions, development costs, PP&E, etc.). Each tag represents a real
+      and distinct category of capex, so we SUM all of them together to get the
+      true total. We still take only the most recent 10-K FY entry per tag.
+
+    Default mode (everyone else):
+      Falls through to latest_annual_value() with the "default" tag list.
+      Returns the first tag that has data — no summing.
+    """
+    capex_map = CONCEPT_MAP["capex"]
+
+    # Will check if the ticker is Equinix or Digital Realty, which are the special cases (for now)
+    if ticker in capex_map:
+        # Get the dictionary
+        concepts = capex_map[ticker]
+        total = None
+        for concept in concepts:
+            entries = get_concept_values(facts, concept)
+            matches = [
+                e
+                for e in entries
+                if e.get("form") == "10-K"
+                and e.get("fp") == "FY"
+                and e.get("fy") == fy
+                and e.get("end", "").startswith(str(fy))
+            ]
+
+            # If we get a match, we sum it to the total
+            if matches:
+                matches.sort(key=lambda x: x["end"], reverse=True)
+                total = (total or 0) + float(matches[0]["val"])
+        return total
+    else:
+        # Default path: simply return the default array
+        return latest_annual_value(facts, capex_map, fy, ticker)
 
 
 # ---------------------------------------------------------------------------
 # Main scraper
 # ---------------------------------------------------------------------------
 
-def scrape_financials(ticker: str, cik: str, from_year: int, to_year: int) -> List[FinancialData]:
+
+def scrape_financials(
+    ticker: str, cik: str, from_year: int, to_year: int
+) -> List[FinancialData]:
     """
     Main entry point. Fetches all financial data for a company across a range
     of fiscal years and returns a list of FinancialData objects.
@@ -403,15 +533,7 @@ def scrape_financials(ticker: str, cik: str, from_year: int, to_year: int) -> Li
     # Determine the period end date from net income (most reliably filed)
     period = "unknown"
     all_information = []
-    for concept in CONCEPT_MAP["net_income"]:
-        entries = get_concept_values(facts, concept)
-        annual = [e for e in entries if e.get("form") == "10-K" and e.get("fp") == "FY"]
-        if annual:
-            annual.sort(key=lambda x: x["end"], reverse=True)
-            period = annual[0]["end"]
-            break
-
-
+    
 
     for i in range(from_year, to_year + 1):
         # Filter entries for the specific fiscal year
@@ -421,15 +543,21 @@ def scrape_financials(ticker: str, cik: str, from_year: int, to_year: int) -> Li
             ticker=ticker,
             cik=cik,
             period=period,
-            capex=latest_annual_value(facts, CONCEPT_MAP["capex"], i),
-            operating_cash_flow=latest_annual_value(facts, CONCEPT_MAP["operating_cash_flow"], i),
-            revenue=latest_annual_value(facts, CONCEPT_MAP["revenue"], i),
-            operating_income=latest_annual_value(facts, CONCEPT_MAP["operating_income"], i),
-            net_income=latest_annual_value(facts, CONCEPT_MAP["net_income"], i),
-            d_and_a=latest_annual_value(facts, CONCEPT_MAP["d_and_a"], i),
-            total_debt=sum_latest_annual(facts, CONCEPT_MAP["total_debt"], i),
-            cash_and_equivalents=latest_annual_value(facts, CONCEPT_MAP["cash_and_equivalents"], i),
-            fiscal_year=i
+            capex=get_capex(facts, ticker, i),
+            operating_cash_flow=latest_annual_value(
+                facts, CONCEPT_MAP["operating_cash_flow"], i, ticker
+            ),
+            revenue=latest_annual_value(facts, CONCEPT_MAP["revenue"], i, ticker),
+            operating_income=latest_annual_value(
+                facts, CONCEPT_MAP["operating_income"], i, ticker
+            ),
+            net_income=latest_annual_value(facts, CONCEPT_MAP["net_income"], i, ticker),
+            d_and_a=latest_annual_value(facts, CONCEPT_MAP["d_and_a"], i, ticker),
+            total_debt=sum_latest_annual(facts, CONCEPT_MAP["total_debt"], i, ticker),
+            cash_and_equivalents=latest_annual_value(
+                facts, CONCEPT_MAP["cash_and_equivalents"], i, ticker
+            ),
+            fiscal_year=i,
         )
 
         all_information.append(financial_data)
@@ -443,7 +571,6 @@ def scrape_financials(ticker: str, cik: str, from_year: int, to_year: int) -> Li
 if __name__ == "__main__":
     # Example: Apple Inc. — CIK 320193
 
-
     # We would have our loop here for all of the CIK for the companies
     tickers = {
         # "AAPL": "320193",
@@ -456,16 +583,18 @@ if __name__ == "__main__":
         # "AI":   "1577526",    # C3.ai
         # "PATH": "1734722",    # UiPath
         # "ARM":  "1973239",    # ARM Holdings
-        "EQIX": "1101239",    # Equinix
-        "DLR":  "1297996",    # Digital Realty Trust
-        "IRM":  "1020569",    # Iron Mountain
-        "VRT":  "1674101",    # Vertiv Holdings
+        "EQIX": "1101239",  # Equinix
+        "DLR": "1297996",  # Digital Realty Trust
+        "IRM": "1020569",  # Iron Mountain
+        "VRT": "1674101",  # Vertiv Holdings
     }
 
     for ticker in tickers:
         print(ticker)
 
-        result = scrape_financials(ticker=ticker, cik=tickers[ticker], from_year=2020, to_year=2025)
+        result = scrape_financials(
+            ticker=ticker, cik=tickers[ticker], from_year=2020, to_year=2025
+        )
 
         for data in result:
             print(f"Company: {data.company_name} (CIK: {data.cik})")

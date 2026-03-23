@@ -7,10 +7,7 @@ headers = {
 }
 
 companies = {
-    "EQIX": "0001101239",
-    "DLR":  "0001297996",
-    "IRM":  "0001020569",
-    "VRT":  "0001674101",
+    'NVDA': '0001045810',  # Nvidia Corporation
 }
 
 keywords = ["payment", "capital", "acqui", "propertypla"]

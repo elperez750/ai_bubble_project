@@ -122,7 +122,6 @@ import requests
 from dataclasses import dataclass, field
 from typing import List, Optional
 
-from soupsieve import match
 
 
 EDGAR_BASE_URL = "https://data.sec.gov/api/xbrl/companyfacts"
@@ -211,10 +210,13 @@ class FinancialData:
 CONCEPT_MAP = {
     "capex": {
         "default": [
-            "PaymentsToAcquirePropertyPlantAndEquipment",
             "PaymentsToAcquireProductiveAssets",
+
+            "PaymentsToAcquirePropertyPlantAndEquipment",
             "CapitalExpenditures",
         ],
+
+       
         "EQIX": [
             "PaymentsToAcquireRealEstate",
           "PaymentsToAcquireOtherPropertyPlantAndEquipment",
@@ -228,12 +230,15 @@ CONCEPT_MAP = {
         ],
     },
     "total_debt": {
-        "default": ["LongTermDebt", "LongTermDebtNoncurrent"],
+        "default": ["LongTermDebt",  "LongTermDebtNoncurrent"],
         "ORCL": ["LongTermNotesPayable", "LongTermDebt"],
         "IRM": [
             "LongTermDebtAndCapitalLeaseObligations",
             "DebtAndCapitalLeaseObligations",
         ],
+        "MU": ['LongTermDebtAndCapitalLeaseObligations', 'DebtCurrent'],
+        "DLR": ['SeniorNotes', 'LineOfCredit', 'SecuredDebt', 'UnsecuredDebt'],
+        "AVGO": ["LongTermDebtAndCapitalLeaseObligations", "DebtCurrent"],
     },
     "net_income": {
         "default": ["NetIncomeLoss"],
@@ -264,10 +269,7 @@ CONCEPT_MAP = {
         # Note: Google (GOOG) did not report a discrete D&A concept pre-2023
         # 2020-2022 will be None — acceptable gap, not a scraper bug
     
-    "total_debt": {
-        "default": ["LongTermDebt", "LongTermDebtNoncurrent"],
-        "DLR": ['SeniorNotes', 'LineOfCredit', 'SecuredDebt', 'UnsecuredDebt']
-    },
+
     "cash_and_equivalents": {
         "default": [
             "CashAndCashEquivalentsAtCarryingValue",
@@ -368,7 +370,6 @@ def latest_annual_value(facts: dict, concepts: list[str], fy: int, ticker: str) 
             for e in entries
             if e.get("form") == "10-K"
             and e.get("fp") == "FY"
-            and e.get("fy") == fy
             and e.get("end", "").startswith(str(fy))
         ]
         if annual:
@@ -402,7 +403,7 @@ def sum_latest_annual(facts: dict, concepts: list[str], fy: int, ticker: str) ->
     tag_list = concepts.get(ticker, concepts["default"])
 
 
-    if ticker == "DLR":
+    if ticker == "DLR" or ticker == "MU" or ticker == "AVGO":
         total = None
         for concept in tag_list:
             entries = get_concept_values(facts, concept)
@@ -411,7 +412,6 @@ def sum_latest_annual(facts: dict, concepts: list[str], fy: int, ticker: str) ->
                 for e in entries
                 if e.get("form") == "10-K"
                 and e.get("fp") == "FY"
-                and e.get("fy") == fy
                 and e.get("end", "").startswith(str(fy))
             ]
 
@@ -422,6 +422,7 @@ def sum_latest_annual(facts: dict, concepts: list[str], fy: int, ticker: str) ->
 
         return total        
     
+
     for concept in tag_list:
         entries = get_concept_values(facts, concept)
         match = [
@@ -435,7 +436,7 @@ def sum_latest_annual(facts: dict, concepts: list[str], fy: int, ticker: str) ->
 
     # fallback: sum Noncurrent + Current
     total = None
-    for concept in ["LongTermDebtNoncurrent", "LongTermDebtCurrent"]:
+    for concept in tag_list:
         entries = get_concept_values(facts, concept)
         match = [
             e for e in entries
@@ -593,6 +594,17 @@ def scrape_financials(
 if __name__ == "__main__":
     # Example: Apple Inc. — CIK 320193
 
+    """
+    Companies to add:
+
+    Nvidia
+    AMD
+    Intel
+    Broadcom
+    Micron
+    
+    """
+
     # We would have our loop here for all of the CIK for the companies
     tickers = {
         # "AAPL": "320193",
@@ -605,11 +617,32 @@ if __name__ == "__main__":
         # "AI":   "1577526",    # C3.ai
         # "PATH": "1734722",    # UiPath
         # "ARM":  "1973239",    # ARM Holdings
-        "EQIX": "1101239",  # Equinix
-        "DLR": "1297996",  # Digital Realty Trust
-        "IRM": "1020569",  # Iron Mountain
-        "VRT": "1674101",  # Vertiv Holdings
+        # "EQIX": "1101239",  # Equinix
+        # "DLR": "1297996",  # Digital Realty Trust
+        # "IRM": "1020569",  # Iron Mountain
+        # "VRT": "1674101",  # Vertiv Holdings
+
+        "NVDA": "0001045810",  # Nvidia Corporation
+        "AMD": "00002488",      # Advanced Micro Devices
+        "INTC": "000050863",   # Intel Corporation
+        "AVGO": "0001730168", # Broadcom Inc.
+        "MU": "0000723125",    # Micron Technology
     }
+
+    '''
+    Notes
+
+    - Could not get Nvidia capex for 2020 and 2021. Insert manually
+    - Broadcom has no net income for 2020, 2021, and 2025.
+    - 
+    '''
+
+
+    '''
+    Things to fix:
+
+    - Intel does not fetch cash and equivalents    
+    '''
 
     for ticker in tickers:
         print(ticker)
